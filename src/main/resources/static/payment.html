@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Appointment Payment</title>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #f0f4f8;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .card {
+            background: white;
+            border-radius: 16px;
+            padding: 40px;
+            width: 420px;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.10);
+        }
+
+        h2 {
+            text-align: center;
+            color: #1a237e;
+            margin-bottom: 28px;
+            font-size: 22px;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        label {
+            display: block;
+            font-size: 13px;
+            color: #555;
+            margin-bottom: 6px;
+            font-weight: 600;
+        }
+
+        input {
+            width: 100%;
+            padding: 10px 14px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+            transition: border 0.2s;
+        }
+
+        input:focus { border-color: #1a237e; }
+
+        .info-box {
+            background: #f5f7ff;
+            border: 1px solid #c5cae9;
+            border-radius: 10px;
+            padding: 16px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .info-row:last-child { margin-bottom: 0; }
+        .info-label { color: #777; }
+        .info-value { font-weight: 600; color: #222; }
+
+        .amount-highlight {
+            font-size: 22px;
+            font-weight: 700;
+            color: #1a237e;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 13px;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 6px;
+        }
+
+        .btn-primary {
+            background: #1a237e;
+            color: white;
+        }
+
+        .btn-primary:hover { background: #283593; }
+
+        .btn-pay {
+            background: #2e7d32;
+            color: white;
+            display: none;
+        }
+
+        .btn-pay:hover { background: #388e3c; }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            margin-top: 14px;
+            display: none;
+        }
+
+        .alert-success {
+            background: #e8f5e9;
+            color: #2e7d32;
+            border: 1px solid #a5d6a7;
+        }
+
+        .alert-error {
+            background: #ffebee;
+            color: #c62828;
+            border: 1px solid #ef9a9a;
+        }
+
+        .alert-info {
+            background: #e3f2fd;
+            color: #1565c0;
+            border: 1px solid #90caf9;
+        }
+
+        .loader {
+            display: none;
+            text-align: center;
+            color: #777;
+            font-size: 13px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>💊 Appointment Payment</h2>
+
+    <!-- Step 1: Enter IDs -->
+    <div id="step1">
+        <div class="form-group">
+            <label>Appointment ID</label>
+            <input type="number" id="appointmentId" placeholder="Enter Appointment ID" />
+        </div>
+        <div class="form-group">
+            <label>Patient ID</label>
+            <input type="number" id="patientId" placeholder="Enter Patient ID" />
+        </div>
+        <button class="btn btn-primary" onclick="fetchOrderDetails()">
+            Proceed to Pay
+        </button>
+    </div>
+
+    <!-- Step 2: Show appointment info + pay button -->
+    <div class="info-box" id="infoBox">
+        <div class="info-row">
+            <span class="info-label">Patient</span>
+            <span class="info-value" id="infoPatient">-</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Doctor</span>
+            <span class="info-value" id="infoDoctor">-</span>
+        </div>
+        <div class="info-row">
+            <span class="info-label">Appointment ID</span>
+            <span class="info-value" id="infoAppointmentId">-</span>
+        </div>
+        <div class="info-row" style="margin-top:10px; padding-top:10px; border-top:1px solid #c5cae9;">
+            <span class="info-label">Amount to Pay</span>
+            <span class="info-value amount-highlight" id="infoAmount">-</span>
+        </div>
+    </div>
+
+    <button class="btn btn-pay" id="payBtn" onclick="openRazorpay()">
+        💳 Pay Now
+    </button>
+
+    <div class="loader" id="loader">⏳ Processing...</div>
+
+    <div class="alert alert-success" id="successAlert"></div>
+    <div class="alert alert-error"   id="errorAlert"></div>
+    <div class="alert alert-info"    id="infoAlert"></div>
+</div>
+
+<script>
+    let razorpayOrderData = null;
+
+    function showAlert(type, message) {
+        hideAlerts();
+        const el = document.getElementById(type + 'Alert');
+        el.textContent = message;
+        el.style.display = 'block';
+    }
+
+    function hideAlerts() {
+        ['success', 'error', 'info'].forEach(t => {
+            document.getElementById(t + 'Alert').style.display = 'none';
+        });
+    }
+
+    function setLoader(show) {
+        document.getElementById('loader').style.display = show ? 'block' : 'none';
+    }
+
+    async function fetchOrderDetails() {
+        hideAlerts();
+
+        const appointmentId = document.getElementById('appointmentId').value.trim();
+        const patientId     = document.getElementById('patientId').value.trim();
+
+        if (!appointmentId || !patientId) {
+            showAlert('error', 'Please enter both Appointment ID and Patient ID.');
+            return;
+        }
+
+        setLoader(true);
+
+        try {
+            const res = await fetch(
+                `/api/auth/Appointments/pay/create-order?appointmentId=${appointmentId}&patientId=${patientId}`,
+                { method: 'POST' }
+            );
+
+            const data = await res.json();
+
+            if (!res.ok) {
+                showAlert('error', data.message || 'Failed to create order.');
+                return;
+            }
+
+            razorpayOrderData = data;
+
+            document.getElementById('infoPatient').textContent       = data.patientName;
+            document.getElementById('infoDoctor').textContent        = data.doctorName;
+            document.getElementById('infoAppointmentId').textContent = data.appointmentId;
+            document.getElementById('infoAmount').textContent        = '₹' + data.amount;
+
+            document.getElementById('infoBox').style.display = 'block';
+            document.getElementById('payBtn').style.display  = 'block';
+            document.getElementById('step1').style.display   = 'none';
+
+            showAlert('info', 'Order created! Click Pay Now to complete payment.');
+
+        } catch (err) {
+            showAlert('error', 'Network error. Please try again.');
+        } finally {
+            setLoader(false);
+        }
+    }
+
+    function openRazorpay() {
+        if (!razorpayOrderData) {
+            showAlert('error', 'Order data missing. Please refresh and try again.');
+            return;
+        }
+
+        const options = {
+            key:      razorpayOrderData.keyId,
+            amount:   razorpayOrderData.amount * 100,
+            currency: razorpayOrderData.currency,
+            name:     'Pharmacy Clinic',
+            description: 'Appointment #' + razorpayOrderData.appointmentId,
+            order_id: razorpayOrderData.razorpayOrderId,
+            image:    'https://cdn-icons-png.flaticon.com/512/2966/2966327.png',
+
+            prefill: {
+                name:    razorpayOrderData.patientName,
+                email:   '',
+                contact: ''
+            },
+
+            theme: { color: '#1a237e' },
+
+            handler: async function(response) {
+                hideAlerts();
+                setLoader(true);
+                document.getElementById('payBtn').disabled = true;
+
+                try {
+                    const verifyRes = await fetch('/api/auth/Appointments/pay/verify', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            appointmentId:     razorpayOrderData.appointmentId,
+                            patientId:         document.getElementById('patientId').value,
+                            razorpayOrderId:   response.razorpay_order_id,
+                            razorpayPaymentId: response.razorpay_payment_id,
+                            razorpaySignature: response.razorpay_signature
+                        })
+                    });
+
+                    const verifyData = await verifyRes.json();
+
+                    if (verifyRes.ok) {
+                        showAlert('success', '✅ ' + verifyData.message);
+                        document.getElementById('payBtn').style.display  = 'none';
+                        document.getElementById('infoBox').style.display = 'none';
+                    } else {
+                        showAlert('error', verifyData.message || 'Payment verification failed.');
+                        document.getElementById('payBtn').disabled = false;
+                    }
+
+                } catch (err) {
+                    showAlert('error', 'Verification error. Contact support.');
+                    document.getElementById('payBtn').disabled = false;
+                } finally {
+                    setLoader(false);
+                }
+            },
+
+            modal: {
+                ondismiss: function() {
+                    showAlert('info', 'Payment cancelled. You can try again.');
+                    document.getElementById('payBtn').disabled = false;
+                }
+            }
+        };
+
+        const rzp = new Razorpay(options);
+
+        rzp.on('payment.failed', function(response) {
+            showAlert('error', 'Payment failed: ' + response.error.description);
+            document.getElementById('payBtn').disabled = false;
+        });
+
+        rzp.open();
+    }
+</script>
+
+</body>
+</html>
